@@ -21,8 +21,9 @@ Build a self-operating service that estimates, once per trading session, the pro
 
 ## Progress
 - Part 1 is complete and merged.
-- Part 2 is built and tested step by step: contract mock, durable store and retrying client, drift detection, agent, REST API and containers.
-- Part 3 follows.
+- Part 2 is built and tested, with a pull request open: contract mock, durable store and retrying client, drift detection, agent, REST API and containers.
+- Part 3 is built: monitoring with Slack alerts (checked live), CI with image publishing, documentation and submission files. The Kubernetes bonus is deferred.
+- Still to do at submission: the in-lab exercise (challenge.md), the final commit and the published image digest.
 
 ## Working method
 Each step is implemented, tested, then committed on its own. Work happens on feature branches and is merged through pull requests.
