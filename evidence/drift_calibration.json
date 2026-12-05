@@ -1,0 +1,89 @@
+{
+  "rows": 1259,
+  "horizon_events": 120,
+  "start_points": 95,
+  "events_evaluated": 11022,
+  "raw_firing_events": 223,
+  "alarmed_start_points": 12,
+  "distinct_alarm_sessions": [
+    "2017-01-04",
+    "2017-01-05"
+  ],
+  "natural_maxima": {
+    "fast:return_mean": 1.339,
+    "fast:volatility": 3.628,
+    "fast:volume": 3.641,
+    "standard:return_mean": 0.572,
+    "standard:volatility": 2.086,
+    "standard:volume": 2.664
+  },
+  "note": "each start point calibrates only on sessions before it (out-of-time)",
+  "deployed_thresholds": {
+    "standard": {
+      "return_mean": 0.7146,
+      "volatility": 2.6077,
+      "volume": 3.3294
+    },
+    "fast": {
+      "return_mean": 1.7308,
+      "volatility": 4.5345,
+      "volume": 4.5512
+    }
+  },
+  "deployed_calibration": {
+    "source": "calibrated",
+    "starts": 101,
+    "events": 11436,
+    "natural_max": {
+      "standard": {
+        "return_mean": 0.5717,
+        "volatility": 2.0861,
+        "volume": 2.6635
+      },
+      "fast": {
+        "return_mean": 1.3847,
+        "volatility": 3.6276,
+        "volume": 3.6409
+      }
+    },
+    "margin": 1.25
+  },
+  "detection_delay": {
+    "volatility x2": {
+      "detected": "9/12",
+      "median_events": 29.0,
+      "p90_events": 43.0,
+      "max_events": 55
+    },
+    "volatility x3": {
+      "detected": "12/12",
+      "median_events": 21.5,
+      "p90_events": 36.300000000000004,
+      "max_events": 52
+    },
+    "volume x3": {
+      "detected": "9/12",
+      "median_events": 16.0,
+      "p90_events": 21.6,
+      "max_events": 24
+    },
+    "volume x5": {
+      "detected": "12/12",
+      "median_events": 7.0,
+      "p90_events": 11.700000000000001,
+      "max_events": 16
+    },
+    "return +0.4%/day": {
+      "detected": "2/12",
+      "median_events": 26.0,
+      "p90_events": 43.6,
+      "max_events": 48
+    },
+    "return +1%/day": {
+      "detected": "6/12",
+      "median_events": 33.5,
+      "p90_events": 42.0,
+      "max_events": 46
+    }
+  }
+}
