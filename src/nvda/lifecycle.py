@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-from nvda import policy, tracking
+from nvda import drift, policy, tracking
 from nvda.features import TrainingFrame
 from nvda.gate import GateResult, evaluate_gate
 from nvda.model import FitReport, fit_pipeline, rolling_baseline
@@ -55,8 +55,14 @@ def run_training(
     tracking_uri: str | None = None,
     trigger: str = "manual",
     fit_fn: Callable[[TrainingFrame], FitReport] = fit_pipeline,
+    bars: list[dict[str, Any]] | None = None,
 ) -> Outcome:
-    """Train, gate and (if it passes) promote. Never raises for data or tracking problems."""
+    """Train, gate and (if it passes) promote. Never raises for data or tracking problems.
+
+    When the validated ``bars`` behind ``train`` are given, the manifest also stores the
+    model's drift reference with thresholds calibrated on that history, so drift is judged
+    against what this particular model was trained on.
+    """
     n = len(train)
     fit_rows, first_holdout = _holdout_split(n)
     incumbent = registry.load_current()
@@ -132,6 +138,14 @@ def run_training(
         },
         "gate": gate.as_dict(),
     }
+    if bars is not None:
+        wf = report.walk_forward
+        blend = report.weight * wf.model_p[report.selected] + (1 - report.weight) * wf.baseline_p
+        reference = drift.build_reference(
+            bars, through=train.trained_through,
+            perf=(wf.y_true.astype(float), blend, wf.baseline_p))
+        if reference is not None:
+            manifest["drift_reference"] = reference
 
     if gate.passed:
         stored = registry.register(version, report.model, manifest)
