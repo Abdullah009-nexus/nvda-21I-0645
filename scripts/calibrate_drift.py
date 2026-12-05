@@ -2,7 +2,8 @@
 
 Part 1, false alarms: replay the real NVDA history. For many start points the reference (and
 its calibrated thresholds) uses only the sessions up to the start, and the detector then runs
-on each following session for a whole replay horizon, exactly as the agent would. Any confirmed DETECTED here is a false alarm.
+on each following session for a whole replay horizon, exactly as the agent
+would. Any confirmed DETECTED here is a false alarm.
 
 Part 2, detection delay: apply a known shift to the sessions after the start point (a synthetic
 transform of the real series) and count the events until the alert is confirmed.
@@ -95,14 +96,15 @@ def main() -> None:
     for r in results:
         for key, value in r["maxima"].items():
             natural[key] = max(natural.get(key, 0.0), value)
-    false_alarms = [t0 for t0, r in zip(starts, results) if r["first_detected"] is not None]
+    false_alarms = [t0 for t0, r in zip(starts, results, strict=True)
+                    if r["first_detected"] is not None]
     summary: dict[str, Any] = {
         "rows": n, "horizon_events": HORIZON, "start_points": len(starts),
         "events_evaluated": events,
         "raw_firing_events": sum(r["raw_fired"] for r in results),
         "alarmed_start_points": len(false_alarms),
         "distinct_alarm_sessions": sorted({bars[t0 + r["first_detected"]]["date"]
-                                           for t0, r in zip(starts, results)
+                                           for t0, r in zip(starts, results, strict=True)
                                            if r["first_detected"] is not None}),
         "natural_maxima": {k: round(v, 3) for k, v in sorted(natural.items())},
         "note": "each start point calibrates only on sessions before it (out-of-time)",

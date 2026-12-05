@@ -7,10 +7,9 @@ import tempfile
 from pathlib import Path
 
 import pandas as pd
-import pytest
 from fastapi.testclient import TestClient
-
 from mock.market_mock import MockConfig, create_app
+
 from nvda import policy
 from nvda.agent import BASELINE_VERSION, Agent
 from nvda.client import MarketClient

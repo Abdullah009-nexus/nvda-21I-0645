@@ -38,7 +38,8 @@ def synthetic_bars(n: int, seed: int = 7, *, vol: float = 0.02, vol_mult: float 
     return bars
 
 
-def first_detection(bars: list[dict], t0: int, horizon: int) -> tuple[int | None, drift.DataReading]:
+def first_detection(bars: list[dict], t0: int,
+                    horizon: int) -> tuple[int | None, drift.DataReading]:
     """Replay events after ``t0`` with a reference from the history up to ``t0``."""
     reference = drift.build_reference(bars[: t0 + 1])
     assert reference is not None

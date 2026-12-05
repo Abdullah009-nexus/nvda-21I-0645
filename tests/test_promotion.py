@@ -348,7 +348,8 @@ def test_training_is_blocked_without_enough_rows(tmp_path):
     small = features.training_frame(_series(n=330))
     reg = Registry(tmp_path)
     out = lifecycle.run_training(small, registry=reg, data_info=DATA_INFO,
-                                 as_of=small.trained_through, tracking_uri=DEAD_TRACKING, fit_fn=fast_fit)
+                                 as_of=small.trained_through, tracking_uri=DEAD_TRACKING,
+                         fit_fn=fast_fit)
     assert out.decision == lifecycle.BLOCKED
     assert "INSUFFICIENT_DATA" in out.reason
     assert reg.versions() == [] and reg.audit_entries() == []

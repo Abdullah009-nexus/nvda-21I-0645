@@ -91,7 +91,7 @@ def walk_forward_folds(
         raise ValueError(f"not enough rows ({n_rows}) for walk-forward evaluation")
     edges = np.linspace(min_train, n_rows, n_splits + 1).astype(int)
     folds = []
-    for start, stop in zip(edges[:-1], edges[1:]):
+    for start, stop in zip(edges[:-1], edges[1:], strict=True):
         train_idx = np.arange(0, start - gap)
         test_idx = np.arange(start, stop)
         folds.append((train_idx, test_idx))

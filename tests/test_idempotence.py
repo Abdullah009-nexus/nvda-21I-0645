@@ -8,8 +8,7 @@ import pytest
 import requests
 
 from nvda import store as store_mod
-from nvda.client import (GAVE_UP_DEADLINE, GAVE_UP_EXHAUSTED, GAVE_UP_FINAL_STATUS,
-                         MarketClient)
+from nvda.client import GAVE_UP_DEADLINE, GAVE_UP_EXHAUSTED, GAVE_UP_FINAL_STATUS, MarketClient
 from nvda.store import ACCEPTED, PENDING, Store, dumps_payload
 
 TOKEN = "tok-SECRET-123"

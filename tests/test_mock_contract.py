@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-
 from mock.market_mock import MockConfig, create_app
 
 AUTH = {"Authorization": "Bearer test-token"}
@@ -299,7 +298,8 @@ def test_evidence_413_422_403(env):
     bad = evid(s)
     del bad["outcome"]
     assert c.post("/v1/agent-events", json=bad, headers=AUTH).status_code == 422
-    assert c.post("/v1/agent-events", json=evid(s, roll_no="21I-1"), headers=AUTH).status_code == 403
+    r = c.post("/v1/agent-events", json=evid(s, roll_no="21I-1"), headers=AUTH)
+    assert r.status_code == 403
 
 
 def test_evidence_accepted_after_close_and_deadline_enforcement():
@@ -490,7 +490,7 @@ def test_volume_shift_multiplies_later_volume():
     n = 7
     assert ref[:-n] == shifted[:-n]
     assert all(_valid(b) for b in shifted)
-    for a, b in zip(ref[-n:], shifted[-n:]):
+    for a, b in zip(ref[-n:], shifted[-n:], strict=True):
         assert b["volume"] == 2 * a["volume"]
         assert b["close"] == a["close"]
 
