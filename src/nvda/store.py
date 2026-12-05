@@ -23,6 +23,7 @@ from typing import Any
 
 PENDING = "PENDING"
 ACCEPTED = "ACCEPTED"
+FAILED = "FAILED"
 SENT = "SENT"
 DEAD = "DEAD"
 
@@ -174,6 +175,13 @@ class Store:
             self._db.execute(
                 "UPDATE decisions SET status=?, receipt=? WHERE session_id=? AND event_id=?",
                 (ACCEPTED, json.dumps(receipt), session_id, event_id))
+
+    def mark_failed(self, session_id: str, event_id: str) -> None:
+        """The server finally refused this event (401/403/409/422); stop retrying it."""
+        with self._lock:
+            self._db.execute(
+                "UPDATE decisions SET status=? WHERE session_id=? AND event_id=? AND status=?",
+                (FAILED, session_id, event_id, PENDING))
 
     def pending_decisions(self, session_id: str) -> list[dict[str, Any]]:
         with self._lock:
