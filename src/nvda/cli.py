@@ -98,6 +98,9 @@ def _train(args: argparse.Namespace) -> int:
             print(f"  [{'pass' if check['passed'] else 'FAIL'}] {check['name']}: "
                   f"value={check['value']} threshold={check['threshold']}")
     print(f"mlflow run_id={outcome.mlflow_run_id} error={outcome.mlflow_error}")
+    if args.export_manifest and outcome.serving_version:
+        Registry(args.models_dir).export_manifest(outcome.serving_version, args.export_manifest)
+        print(f"manifest of {outcome.serving_version} written to {args.export_manifest}")
     return 1 if outcome.decision == lifecycle.BLOCKED else 0
 
 
@@ -125,6 +128,9 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("--dvc-file", default="data/nvda.csv.dvc")
     tr.add_argument("--models-dir", default=os.environ.get("MODELS_PATH", "models"))
     tr.add_argument("--tracking-uri", default=None)
+    tr.add_argument("--export-manifest", default=None,
+                    help="also copy the serving model's manifest to this path "
+                         "(e.g. evidence/model_manifest.json)")
     tr.set_defaults(func=_train)
     return parser
 

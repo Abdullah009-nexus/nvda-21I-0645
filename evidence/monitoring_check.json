@@ -1,0 +1,31 @@
+{
+  "checked_at": "2026-12-05T08:30:00Z",
+  "stack": "docker compose --env-file .env.mock -f compose.yaml -f compose.monitoring.yaml --profile mock --profile monitoring up -d",
+  "memory_mib": {"app": 148.5, "mock": 34.6, "prometheus": 33.0, "alertmanager": 12.6, "grafana": 180.2},
+  "prometheus": {
+    "target_nvda_app": "up",
+    "alert_rules_loaded": 7,
+    "alert_rules_healthy": 7,
+    "alertmanager_connected": "http://alertmanager:9093/api/v2/alerts"
+  },
+  "alert_test": {
+    "trigger": "scripts/drive_mock.py --events 15 --interval 6 --scenario 3:null_close",
+    "app_metrics": {
+      "nvda_predictions_total{status=\"PREDICTED\"}": 14,
+      "nvda_predictions_total{status=\"ABSTAINED\"}": 1,
+      "nvda_data_validation_failures_total": 1,
+      "nvda_submission_failures_total": 0
+    },
+    "prometheus_alert": "NvdaDataValidationFailures firing",
+    "alertmanager_alert": "NvdaDataValidationFailures active",
+    "alertmanager_notifications_total{integration=\"slack\"}": 1,
+    "alertmanager_notifications_failed_total{integration=\"slack\"}": 0
+  },
+  "grafana": {
+    "health": 200,
+    "dashboard": "NVDA Market Intelligence (uid nvda-market-intel), provisioned",
+    "datasource_health": "Successfully queried the Prometheus API.",
+    "dashboard_queries_with_data": "14 of 14"
+  },
+  "secrets": "The Slack webhook came from the environment only; it is not in any repository file or in this record."
+}
