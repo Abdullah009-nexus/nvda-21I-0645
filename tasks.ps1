@@ -2,6 +2,7 @@
 # Usage: .\tasks.ps1 test | lint | train | up | down
 param([Parameter(Mandatory = $true)][ValidateSet('test', 'lint', 'train', 'up', 'down')][string]$Task)
 
+$env:PYTHONPATH = 'src'
 $py = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
 $docker = 'C:\Users\Abdullah\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe'
 

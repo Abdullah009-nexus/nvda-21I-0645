@@ -1,4 +1,5 @@
 PYTHON ?= python
+export PYTHONPATH := src
 
 .PHONY: test lint train up down
 
