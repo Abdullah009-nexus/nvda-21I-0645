@@ -1,0 +1,17 @@
+[project]
+name = "nvda"
+version = "0.1.0"
+description = "NVDA Market Intelligence service"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B"]
