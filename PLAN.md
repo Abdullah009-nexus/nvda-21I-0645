@@ -1,36 +1,54 @@
 # Plan
 
 ## Goal
-Build a self-operating service that estimates, once per trading session, the probability that NVDA closes higher on the next session. The service runs unattended, validates its data, watches for drift, retrains safely, and reports its own health.
+
+Build a self-operating service that estimates, once per trading session, the probability that NVDA closes higher on the next session. The service:
+- runs unattended and validates its data;
+- watches for drift and retrains safely behind a quality gate;
+- submits each decision exactly once;
+- reports its own health and evidence.
 
 ## Approach
-- **Data:** a single NVDA daily-bar dataset, validated before use and versioned with DVC.
-- **Model:** a CPU-friendly classifier compared against a simple baseline using past-only (walk-forward) evaluation. Models are tracked in MLflow and promoted only when they pass a fixed quality check.
-- **Service:** a REST API with an agent that fetches data, checks it, predicts, submits, and records what it did.
-- **Operations:** Docker Compose for deployment, Prometheus, Grafana and Alertmanager for monitoring, GitHub Actions for tests and image builds.
 
-## Drift and retraining
-- **What is watched:** the newest sessions are compared with the serving model's own training history (returns, volatility, volume), and its forecasts are scored against the baseline once outcomes are known. Malformed bars are a data-quality problem, never drift.
-- **When it fires:** only when a change is both statistically significant and larger than limits measured on that model's own history, and only after it repeats on consecutive events.
-- **What happens:** the service switches to the baseline forecast (never abstaining on clean data), asks for a retrain when there is enough new evidence, trains in the background, and promotes the candidate only if it passes the fixed quality check. A rejected candidate leaves the baseline in place.
+| Area | Approach |
+|---|---|
+| Data | A single NVDA daily-bar dataset, validated before every use and versioned with DVC (tags `data-v1`, `data-v2`). |
+| Model | CPU-friendly classifiers compared against a simple baseline with past-only walk-forward evaluation. Runs are tracked in MLflow. Promotion only through a fixed quality gate, with fallback to the previous version. |
+| Agent | Polls the market API and runs fetch, validate, drift check, predict or abstain, then submit for each event. Persists each decision before sending it and records every action as evidence. |
+| Drift | Data drift and performance drift, with thresholds calibrated against each model's own history. Safe mode serves the baseline. Retraining runs in the background behind the same quality gate. |
+| Service | A REST API with health, readiness, latest prediction, metrics and agent status. |
+| Operations | Docker Compose with memory limits; Prometheus, Grafana and Alertmanager with Slack alerts; GitHub Actions for lint, tests, image build and GHCR publishing. |
 
 ## Parts
-1. **Data, model and lifecycle:** data pipeline and validation, features and labels, model training and evaluation, model registry with promotion and fallback.
-2. **Agent, API and deployment:** market API client, idempotent submissions, drift handling, automatic retraining, REST endpoints, containers.
-3. **Monitoring, CI/CD and documentation:** dashboards and alerts, automated tests and image publishing, final documentation and evidence.
 
-## Progress
-- Part 1 is complete and merged.
-- Part 2 is built and tested, with a pull request open: contract mock, durable store and retrying client, drift detection, agent, REST API and containers.
-- Part 3 is built: monitoring with Slack alerts (checked live), CI with image publishing, documentation and submission files. The Kubernetes bonus is deferred.
-- Still to do at submission: the in-lab exercise (challenge.md), the final commit and the published image digest.
+| Part | Scope | Status |
+|---|---|---|
+| 1. Data, model and lifecycle | data preparation and validation, DVC snapshots, features and labels, training and evaluation, MLflow tracking, quality gate, model registry with promotion and fallback | Complete, merged |
+| 2. Agent, API and deployment | market API client with bounded retries, idempotent submissions, evidence outbox, drift detection, safe mode, background retraining, REST endpoints, metrics, Docker image and Compose, contract mock | Complete, merged |
+| 3. Monitoring, CI/CD and documentation | Prometheus alert rules, Alertmanager to Slack, Grafana dashboard, CI/CD to GHCR, branch protection, README, decisions, submission files | Complete, in review |
+| Bonus | Kubernetes deployment | Planned |
+
+## Submission steps
+
+1. Merge Part 3. CI then publishes the image to GHCR.
+2. Record the final commit SHA and the published image digest in `submission.json`.
+3. Complete `challenge.md` with the individual exercise issued during the lab.
+4. Run in replay mode against the instructor session.
+5. Run `python scripts/check_submission.py` and confirm every check passes.
 
 ## Working method
-Each step is implemented, tested, then committed on its own. Work happens on feature branches and is merged through pull requests.
 
-## Main risks
-- Financial direction is close to random, so the model is judged against a baseline and kept conservative.
-- Bad or shifted data can appear unannounced, so validation and drift checks run on every event.
-- Limited laptop memory, so every container has a resource limit.
+- Each step is implemented, tested and committed on its own, on a feature branch, and merged through a pull request.
+- `main` is protected: it requires pull requests and passing CI checks, and blocks force pushes and deletion.
+- Thresholds are frozen in code; secrets live only in the environment.
+
+## Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Next-day direction is close to random | models are judged against a baseline, and promotion requires beating it |
+| Bad or shifted data appears without warning | validation and drift checks run on every event; safe mode serves the baseline |
+| Transient API failures | bounded retries within the deadline; payloads persisted before sending |
+| Limited machine resources | memory limits on every container; optional services behind Compose profiles |
 
 This plan is updated as the work progresses.
