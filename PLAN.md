@@ -9,10 +9,20 @@ Build a self-operating service that estimates, once per trading session, the pro
 - **Service:** a REST API with an agent that fetches data, checks it, predicts, submits, and records what it did.
 - **Operations:** Docker Compose for deployment, Prometheus, Grafana and Alertmanager for monitoring, GitHub Actions for tests and image builds.
 
+## Drift and retraining
+- **What is watched:** the newest sessions are compared with the serving model's own training history (returns, volatility, volume), and its forecasts are scored against the baseline once outcomes are known. Malformed bars are a data-quality problem, never drift.
+- **When it fires:** only when a change is both statistically significant and larger than limits measured on that model's own history, and only after it repeats on consecutive events.
+- **What happens:** the service switches to the baseline forecast (never abstaining on clean data), asks for a retrain when there is enough new evidence, trains in the background, and promotes the candidate only if it passes the fixed quality check. A rejected candidate leaves the baseline in place.
+
 ## Parts
 1. **Data, model and lifecycle:** data pipeline and validation, features and labels, model training and evaluation, model registry with promotion and fallback.
 2. **Agent, API and deployment:** market API client, idempotent submissions, drift handling, automatic retraining, REST endpoints, containers.
 3. **Monitoring, CI/CD and documentation:** dashboards and alerts, automated tests and image publishing, final documentation and evidence.
+
+## Progress
+- Part 1 is complete and merged.
+- Part 2 is built and tested step by step: contract mock, durable store and retrying client, drift detection, agent, REST API and containers.
+- Part 3 follows.
 
 ## Working method
 Each step is implemented, tested, then committed on its own. Work happens on feature branches and is merged through pull requests.
