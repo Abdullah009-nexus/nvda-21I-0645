@@ -1,0 +1,20 @@
+route:
+  receiver: slack
+  group_by: ["alertname", "severity"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: slack
+    slack_configs:
+      # The webhook URL is written to this file at start-up by entrypoint.sh
+      # from the SLACK_WEBHOOK_URL environment variable. It is never stored here.
+      - api_url_file: /tmp/slack_url
+        send_resolved: true
+        title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }} ({{ .CommonLabels.severity }})'
+        text: |-
+          {{ range .Alerts -}}
+          *{{ .Annotations.summary }}*
+          {{ .Annotations.description }}
+          {{ end }}

@@ -1,0 +1,68 @@
+groups:
+  - name: nvda-app
+    rules:
+      # Malformed input rows were rejected: a data-quality problem, not drift.
+      - alert: NvdaDataValidationFailures
+        expr: increase(nvda_data_validation_failures_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "NVDA data validation failures detected"
+          description: "{{ $value | printf \"%.0f\" }} market data event(s) failed validation in the last 5 minutes. Check the event payloads (null or invalid fields); the agent abstains on INVALID_DATA."
+
+      # Distribution shift on the monitored series; the agent may enter safe mode.
+      - alert: NvdaDriftDetected
+        expr: nvda_drift_detected == 1
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data drift detected"
+          description: "nvda_drift_detected is 1. See nvda_drift_effect and nvda_drift_pvalue by series on the dashboard; retraining may be triggered or blocked."
+
+      # Predictions could not be delivered to the instructor API: scoring loss risk.
+      - alert: NvdaSubmissionFailures
+        expr: increase(nvda_submission_failures_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prediction submissions are failing"
+          description: "{{ $value | printf \"%.0f\" }} submission failure(s) in the last 5 minutes. Check credentials, the API deadline and retry state; an unsent forecast counts as a missed event."
+
+      # No scrape data means no visibility into the agent at all.
+      - alert: NvdaAppDown
+        expr: up{job="nvda-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NVDA app is down"
+          description: "Prometheus cannot scrape app:8000/metrics for over 1 minute. Check the app container and its /health endpoint."
+
+      # Safe mode means the agent is restricting itself; it should not stay on.
+      - alert: NvdaSafeModeActive
+        expr: nvda_safe_mode == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent has been in safe mode for 5 minutes"
+          description: "nvda_safe_mode has stayed at 1. Predictions fall back to the baseline or abstain; investigate drift, model availability or data quality."
+
+      # A failed retrain leaves the current model in place and needs review.
+      - alert: NvdaRetrainFailed
+        expr: increase(nvda_model_retrains_total{outcome="failed"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Model retrain failed"
+          description: "A model retrain ended with outcome=failed in the last 15 minutes. The previous model stays active; check the app logs and the training data."
+
+      # The event stream went quiet although events were seen before (timestamp > 0).
+      - alert: NvdaNoRecentEvents
+        expr: (time() - nvda_last_event_timestamp > 600) and (nvda_last_event_timestamp > 0)
+        labels:
+          severity: info
+        annotations:
+          summary: "No market events processed for over 10 minutes"
+          description: "The last processed event is older than 10 minutes. The instructor API or the replay source may be idle or unreachable."
