@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
-from nvda import features, lifecycle, model, policy
+from nvda import data, features, lifecycle, model, policy
 from nvda.gate import evaluate_gate
 from nvda.registry import MODEL_FILE, Registry
 
@@ -348,7 +348,8 @@ def test_training_is_blocked_without_enough_rows(tmp_path):
     small = features.training_frame(_series(n=330))
     reg = Registry(tmp_path)
     out = lifecycle.run_training(small, registry=reg, data_info=DATA_INFO,
-                                 as_of=small.trained_through, tracking_uri=DEAD_TRACKING, fit_fn=fast_fit)
+                                 as_of=small.trained_through, tracking_uri=DEAD_TRACKING,
+                         fit_fn=fast_fit)
     assert out.decision == lifecycle.BLOCKED
     assert "INSUFFICIENT_DATA" in out.reason
     assert reg.versions() == [] and reg.audit_entries() == []
@@ -382,3 +383,24 @@ def test_promotion_is_recorded_in_mlflow(train, tmp_path):
     assert run.data.tags["trigger"] == "test"
     assert "holdout_candidate_brier" in run.data.metrics
     assert reg.manifest("nvda-v1")["mlflow_run_id"] == out.mlflow_run_id
+
+def test_promoted_manifest_carries_a_calibrated_drift_reference(train, tmp_path):
+    reg = Registry(tmp_path)
+    out = lifecycle.run_training(train, registry=reg, data_info=DATA_INFO, as_of=_as_of(train),
+                                 tracking_uri=DEAD_TRACKING, fit_fn=fast_fit,
+                                 bars=data.bars_from_frame(_series()))
+    assert out.promoted
+    ref = reg.manifest("nvda-v1")["drift_reference"]
+    assert ref["through"] <= train.trained_through
+    assert ref["calibration"]["source"] == "calibrated"
+    assert ref["perf_calibration"]["source"] == "calibrated"
+    assert ref["perf_threshold"] >= policy.DRIFT_PERF_FLOOR
+    assert set(ref["thresholds"]) == {"standard", "fast"}
+    assert len(ref["returns"]) == policy.DRIFT_REFERENCE_ROWS
+
+
+def test_manifest_has_no_drift_reference_when_bars_are_not_supplied(train, tmp_path):
+    reg = Registry(tmp_path)
+    lifecycle.run_training(train, registry=reg, data_info=DATA_INFO, as_of=_as_of(train),
+                           tracking_uri=DEAD_TRACKING, fit_fn=fast_fit)
+    assert "drift_reference" not in reg.manifest("nvda-v1")

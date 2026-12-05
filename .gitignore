@@ -2,6 +2,8 @@
 .env
 *.env
 !.env.example
+.env.*
+!.env.mock.example
 
 # private working notes
 plan.local.md
@@ -31,3 +33,4 @@ build/
 
 # runtime model registry (state, not source)
 models/
+

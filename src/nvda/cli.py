@@ -88,6 +88,7 @@ def _train(args: argparse.Namespace) -> int:
         as_of=result.clean[-1]["date"],
         tracking_uri=args.tracking_uri,
         trigger="cli",
+        bars=result.clean,
     )
     print(f"decision={outcome.decision} candidate={outcome.candidate_version} "
           f"serving={outcome.serving_version}")

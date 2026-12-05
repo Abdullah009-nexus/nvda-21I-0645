@@ -1,0 +1,73 @@
+# One stack at a time on this machine: every service has a memory limit.
+#   docker compose up --build -d                          # offline or replay, chosen by .env
+#   docker compose --env-file .env.mock --profile mock up --build -d   # against the local mock
+# The mode is a configuration-only switch (DATA_MODE in the env file).
+
+services:
+  app:
+    build: .
+    image: nvda-agent:local
+    env_file:
+      - path: ${ENV_FILE:-.env}
+        required: true
+    environment:
+      # local sqlite store by default; set MLFLOW_TRACKING_URI=http://mlflow:5000 and use
+      # --profile tracking to log to the MLflow server instead
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-sqlite:////mlflow/mlflow.db}
+      EVIDENCE_PATH: /evidence
+      MODELS_PATH: /models
+      DATASET_PATH: /data/nvda.csv
+    volumes:
+      - ${DEV_DATASET:-./data/nvda.csv}:/data/nvda.csv:ro
+      - evidence:/evidence
+      - models:/models
+      - mlflow:/mlflow
+    ports:
+      - "8000:8000"
+    mem_limit: 768m
+    restart: unless-stopped
+
+  mlflow:
+    profiles: ["tracking"]   # optional: saves 640 MB on this machine
+    image: ghcr.io/mlflow/mlflow:latest
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --serve-artifacts --artifacts-destination /mlflow/artifacts
+    volumes:
+      - mlflow:/mlflow
+    ports:
+      - "5000:5000"
+    mem_limit: 640m
+    restart: unless-stopped
+
+  mock:
+    profiles: ["mock"]
+    image: nvda-agent:local
+    command: ["python", "-m", "mock.market_mock"]
+    environment:
+      MOCK_HOST: 0.0.0.0
+      MOCK_PORT: "8001"
+      MOCK_CSV: /data/nvda_full.csv
+      MOCK_WARMUP_ROWS: "1107"
+      MOCK_WINDOW_SECONDS: "600"
+      MOCK_POLL_SECONDS: "2"
+    healthcheck:  # the image's own check targets port 8000, which the mock does not serve
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/_mock/received', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    volumes:
+      - ${MOCK_REPLAY_CSV:-./data/nvda.csv}:/data/nvda_full.csv:ro
+    ports:
+      - "8001:8001"
+    depends_on:
+      - app
+    mem_limit: 128m
+    restart: "no"
+
+volumes:
+  evidence:
+  models:
+  mlflow:
+
