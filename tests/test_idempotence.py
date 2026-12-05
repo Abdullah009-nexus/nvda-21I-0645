@@ -1,4 +1,4 @@
-"""Persist-then-send, identical retries, and the retry policy (no network, no real sleeping)."""
+﻿"""Persist-then-send, identical retries, and the retry policy (no network, no real sleeping)."""
 from __future__ import annotations
 
 import json
@@ -275,3 +275,12 @@ def test_forecasts_settle_with_ties_as_down(tmp_path):
     outcomes = {r["event_id"]: r["outcome"] for r in store.matured_forecasts("s1", 10)}
     assert outcomes == {"e1": 1, "e2": 0}
     assert store.settle_forecasts("s1", closes) == 0  # already settled, nothing new
+
+def test_forecast_keeps_what_the_model_said_apart_from_what_was_served(tmp_path):
+    store = Store(tmp_path)
+    store.record_forecast(session_id="s1", event_id="e1", as_of="2026-01-02",
+                          target_date="2026-01-05", probability_up=0.5, baseline_p=0.5,
+                          model_version="baseline", model_p=0.8)
+    store.settle_forecasts("s1", {"2026-01-02": 10.0, "2026-01-05": 11.0})
+    row = store.matured_forecasts("s1", 5)[0]
+    assert row["probability_up"] == 0.5 and row["model_p"] == 0.8 and row["outcome"] == 1

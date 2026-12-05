@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS forecasts (
     target_date TEXT NOT NULL,
     probability_up REAL NOT NULL,
     baseline_p REAL NOT NULL,
+    model_p REAL,
     model_version TEXT,
     outcome INTEGER,
     PRIMARY KEY (session_id, event_id)
@@ -275,13 +276,18 @@ class Store:
 
     # ---- forecasts -------------------------------------------------------------------
     def record_forecast(self, *, session_id: str, event_id: str, as_of: str, target_date: str,
-                        probability_up: float, baseline_p: float,
-                        model_version: str | None) -> None:
+                        probability_up: float, baseline_p: float, model_version: str | None,
+                        model_p: float | None = None) -> None:
+        """Remember what was served (``probability_up``) and what the model alone said.
+
+        ``model_p`` is kept even while safe mode serves the baseline, so the model keeps being
+        scored in the shadow and the performance monitor never goes blind.
+        """
         with self._lock:
             self._db.execute(
                 "INSERT OR IGNORE INTO forecasts (session_id, event_id, as_of, target_date, "
-                "probability_up, baseline_p, model_version) VALUES (?,?,?,?,?,?,?)",
-                (session_id, event_id, as_of, target_date, probability_up, baseline_p,
+                "probability_up, baseline_p, model_p, model_version) VALUES (?,?,?,?,?,?,?,?)",
+                (session_id, event_id, as_of, target_date, probability_up, baseline_p, model_p,
                  model_version))
 
     def settle_forecasts(self, session_id: str, closes: dict[str, float]) -> int:
