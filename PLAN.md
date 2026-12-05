@@ -26,6 +26,7 @@ Build a self-operating service that estimates, once per trading session, the pro
 | 1. Data, model and lifecycle | data preparation and validation, DVC snapshots, features and labels, training and evaluation, MLflow tracking, quality gate, model registry with promotion and fallback | Complete, merged |
 | 2. Agent, API and deployment | market API client with bounded retries, idempotent submissions, evidence outbox, drift detection, safe mode, background retraining, REST endpoints, metrics, Docker image and Compose, contract mock | Complete, merged |
 | 3. Monitoring, CI/CD and documentation | Prometheus alert rules, Alertmanager to Slack, Grafana dashboard, CI/CD to GHCR, branch protection, README, decisions, submission files | Complete, in review |
+| Deployment | Published image run on a Docker host, linked from the README | In progress |
 | Bonus | Kubernetes deployment | Planned |
 
 ## Submission steps
@@ -33,8 +34,9 @@ Build a self-operating service that estimates, once per trading session, the pro
 1. Merge Part 3. CI then publishes the image to GHCR.
 2. Record the final commit SHA and the published image digest in `submission.json`.
 3. Complete `challenge.md` with the individual exercise issued during the lab.
-4. Run in replay mode against the instructor session.
-5. Run `python scripts/check_submission.py` and confirm every check passes.
+4. Deploy the published image and link the deployment from the README.
+5. Run in replay mode against the instructor session. Credentials are supplied by the instructor at test time and are never stored in the repository.
+6. Run `python scripts/check_submission.py` and confirm every check passes.
 
 ## Working method
 

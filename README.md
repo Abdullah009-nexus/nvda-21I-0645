@@ -37,9 +37,10 @@ This is a simulated research service and not investment advice.
 11. [Metrics](#metrics)
 12. [Monitoring and alerting](#monitoring-and-alerting)
 13. [CI/CD](#cicd)
-14. [Testing](#testing)
-15. [Security](#security)
-16. [Project documents](#project-documents)
+14. [Deployment](#deployment)
+15. [Testing](#testing)
+16. [Security](#security)
+17. [Project documents](#project-documents)
 
 ---
 
@@ -442,6 +443,26 @@ Publishing uses the built-in `GITHUB_TOKEN`; no registry secrets are stored. The
 - force pushes and branch deletion are blocked.
 
 ---
+
+## Deployment
+
+The CI pipeline publishes the application image to the GitHub Container Registry on every merge to `main` and every `v*` tag:
+
+```
+ghcr.io/abdullah009-nexus/nvda-21i-0645:<commit-sha | latest | version>
+```
+
+Run the published image on any Docker host. It needs an env file (see [Configuration](#configuration)), the dataset for the first model, and two volumes for state:
+
+```bash
+docker run -d --name nvda --restart unless-stopped --memory 768m -p 8000:8000   --env-file .env   -v nvda-evidence:/evidence -v nvda-models:/models   -v "$PWD/data/nvda.csv":/data/nvda.csv:ro   ghcr.io/abdullah009-nexus/nvda-21i-0645:latest
+```
+
+Operating notes:
+- Run exactly **one** replica. Decisions are stored in a single-writer SQLite database in the `evidence` volume, so two instances must not share it.
+- Keep the `evidence` and `models` volumes across upgrades. Receipts, the drift episode and the serving model are restored from them on restart.
+- Verify a deployment with `GET /health` (liveness), `GET /ready` (model loaded) and `GET /agent/status` (state, last event and receipt).
+- To add monitoring on the same host, use `compose.monitoring.yaml` as described in [Quick start](#5-add-monitoring).
 
 ## Testing
 
