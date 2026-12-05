@@ -158,11 +158,14 @@ dvc pull                                                  # current snapshot
 git checkout data-v1 -- data/nvda.csv.dvc && dvc checkout data/nvda.csv   # an older snapshot
 ```
 
+
 ## Testing
 
 ```bash
 make test        # runs pytest inside the deployment image (Windows: .\tasks.ps1 test)
 make test-local  # runs pytest in the local virtualenv
+
+Deployment Link:  https://nvda-21i-0645.onrender.com
 ```
 
 The default run skips tests marked `slow` (retraining and full lifecycle runs). To run everything:
