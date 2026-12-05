@@ -605,8 +605,18 @@ def create_app(config: MockConfig | None = None) -> FastAPI:
 if __name__ == "__main__":
     import uvicorn
 
+    # Demo configuration from the environment. MOCK_CSV replays real bars after MOCK_WARMUP rows.
+    cfg = MockConfig(
+        token=os.environ.get("MOCK_TOKEN", "test-token"),
+        roll_no=os.environ.get("MOCK_ROLL_NO", "21I-0645"),
+        session_id=os.environ.get("MOCK_SESSION_ID", "mock-session"),
+        csv_path=os.environ.get("MOCK_CSV") or None,
+        warmup_rows=int(os.environ.get("MOCK_WARMUP_ROWS", "300")),
+        event_window_seconds=int(os.environ.get("MOCK_WINDOW_SECONDS", "90")),
+        poll_seconds=int(os.environ.get("MOCK_POLL_SECONDS", "2")),
+    )
     uvicorn.run(
-        create_app(),
+        create_app(cfg),
         host=os.environ.get("MOCK_HOST", "127.0.0.1"),
         port=int(os.environ.get("MOCK_PORT", "8001")),
     )

@@ -8,3 +8,4 @@ uvicorn==0.54.0
 prometheus-client==0.26.0
 requests==2.34.2
 mlflow-skinny==3.18.0
+scipy==1.15.3
