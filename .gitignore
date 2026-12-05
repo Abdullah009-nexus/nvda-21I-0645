@@ -28,3 +28,6 @@ build/
 # editor
 .vscode/
 .idea/
+
+# runtime model registry (state, not source)
+models/

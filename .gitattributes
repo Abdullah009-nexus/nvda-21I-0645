@@ -1,0 +1,7 @@
+* text=auto
+Makefile text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.csv text eol=lf
+dvc-store/** -text
