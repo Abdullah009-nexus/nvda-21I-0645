@@ -123,9 +123,10 @@ class MarketClient:
             except (TypeError, ValueError):
                 return None
 
-    def _wait_for(self, attempt: int, retry_after: float | None) -> float:
+    def _wait_for(self, attempt: int, retry_after: float | None, *, bounded: bool) -> float:
+        """Honour Retry-After in full. Only without a deadline is it capped, so we never hang."""
         if retry_after is not None:
-            return min(retry_after, RETRY_AFTER_CAP_SECONDS)
+            return retry_after if bounded else min(retry_after, RETRY_AFTER_CAP_SECONDS)
         return min(BACKOFF_BASE_SECONDS * (2 ** (attempt - 1)), BACKOFF_CAP_SECONDS)
 
     # ---- core ------------------------------------------------------------------------
@@ -170,7 +171,7 @@ class MarketClient:
             if attempt == max_attempts:
                 result.gave_up = GAVE_UP_EXHAUSTED
                 return result
-            wait = self._wait_for(attempt, retry_after)
+            wait = self._wait_for(attempt, retry_after, bounded=deadline is not None)
             if deadline is not None and self.server_now() + timedelta(seconds=wait) >= deadline:
                 result.gave_up = GAVE_UP_DEADLINE
                 return result

@@ -1,4 +1,4 @@
-﻿"""Drift detection: calibrated thresholds, shifts, quiet markets, bad data and the alert cycle."""
+"""Drift detection: calibrated thresholds, shifts, quiet markets, bad data and the alert cycle."""
 from __future__ import annotations
 
 import math
@@ -273,3 +273,12 @@ def test_real_volume_surge_of_january_2017_is_detected():
     step, reading = first_detection(bars, t0, 20)
     assert step is not None and "fast:volume" in reading.reasons
 
+
+
+def test_a_flat_window_gives_a_finite_effect_and_never_crashes():
+    ref = drift.build_reference(synthetic_bars(400))
+    flat = synthetic_bars(400)
+    for bar in flat[-12:]:  # ten-plus identical closes: zero volatility in the fast window
+        bar.update(open=100.0, high=100.0, low=100.0, close=100.0)
+    reading = drift.check_data_drift(ref, flat)
+    assert all(np.isfinite(c.effect) for c in reading.checks)

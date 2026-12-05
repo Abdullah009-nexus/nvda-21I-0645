@@ -26,6 +26,7 @@ from scipy import stats
 from nvda import policy
 
 MIN_REFERENCE_RETURNS = 100
+EPS = 1e-9
 SERIES = ("return_mean", "volatility", "volume")
 
 
@@ -48,11 +49,12 @@ def _ref_stats(returns: np.ndarray, volumes: np.ndarray) -> dict[str, float]:
 
 def _effects(ref: dict[str, Any], wr: np.ndarray, wv: np.ndarray) -> dict[str, float]:
     """Signed-free effect sizes of one window against the reference."""
-    vol = float(np.abs(wr).mean() / ref["abs_ret_mean"])
+    # guards: a flat window or a flat reference must give a finite effect, never a crash
+    vol = max(float(np.abs(wr).mean() / max(ref["abs_ret_mean"], EPS)), EPS)
     return {
-        "return_mean": abs(float((wr.mean() - ref["ret_mean"]) / ref["ret_std"])),
+        "return_mean": abs(float((wr.mean() - ref["ret_mean"]) / max(ref["ret_std"], EPS))),
         "volatility": max(vol, 1.0 / vol),
-        "volume": float(np.median(wv) / ref["volume_median"]),
+        "volume": float(np.median(wv) / max(ref["volume_median"], 1.0)),
     }
 
 
@@ -194,7 +196,7 @@ def _tier_checks(ref: dict[str, Any], returns: np.ndarray, volumes: np.ndarray, 
         significant = (p < policy.DRIFT_KS_ALPHA) if use_ks else True
         large = effects[name] >= limits[name]
         if name == "volume":  # only a surge counts; a quiet market is not a model risk
-            large = large and float(np.median(wv) / ref["volume_median"]) >= 1.0
+            large = large and float(np.median(wv)) >= ref["volume_median"]
         checks.append(SeriesCheck(name, tier, window, effects[name], limits[name], p,
                                   bool(large and significant)))
     return checks

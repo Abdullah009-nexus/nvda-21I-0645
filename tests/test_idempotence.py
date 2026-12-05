@@ -1,4 +1,4 @@
-﻿"""Persist-then-send, identical retries, and the retry policy (no network, no real sleeping)."""
+"""Persist-then-send, identical retries, and the retry policy (no network, no real sleeping)."""
 from __future__ import annotations
 
 import json
@@ -284,3 +284,11 @@ def test_forecast_keeps_what_the_model_said_apart_from_what_was_served(tmp_path)
     store.settle_forecasts("s1", {"2026-01-02": 10.0, "2026-01-05": 11.0})
     row = store.matured_forecasts("s1", 5)[0]
     assert row["probability_up"] == 0.5 and row["model_p"] == 0.8 and row["outcome"] == 1
+
+
+def test_retry_after_is_honoured_in_full_when_it_fits_before_the_deadline():
+    client, _, sleeps = make_client(
+        [FakeResponse(429, None, {"Retry-After": "45"}), FakeResponse(201, RECEIPT)])
+    result = client.post_prediction(dumps_payload(payload()),
+                                    deadline=NOW + timedelta(seconds=90))
+    assert result.ok and sleeps == [45.0]

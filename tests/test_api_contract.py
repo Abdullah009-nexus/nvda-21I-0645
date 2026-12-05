@@ -61,3 +61,34 @@ def test_prediction_latest_returns_the_last_attempted_envelope(trained):
 def test_replay_without_credentials_stops_at_start_up_with_a_clear_error():
     with pytest.raises(ConfigError, match="MARKET_API_TOKEN"):
         build_agent(Settings(_env_file=None, data_mode="replay"))
+
+
+def test_episode_state_and_unhashable_snapshots_are_handled(tmp_path):
+    settings = Settings(_env_file=None, evidence_path=str(tmp_path / "ev"),
+                        models_path=str(tmp_path / "m"))
+    first = Agent(settings, store=Store(settings.evidence_path), registry=Registry(tmp_path / "m"))
+    first.tracker.active = True
+    first.pending_retrain = True
+    first.change_as_of = "2026-01-02"
+    first._save_state()
+    second = Agent(settings, store=Store(settings.evidence_path), registry=Registry(tmp_path / "m"))
+    assert second.tracker.active and second.pending_retrain and second.safe_mode
+    assert second.change_as_of == "2026-01-02"
+    assert second._data_sha([{"close": 1.0}]) is None  # a row without a date: no hash, no crash
+    assert second._data_sha(["junk"]) is None
+
+
+def test_status_after_a_restart_still_shows_the_last_event_and_receipt(tmp_path):
+    settings = Settings(_env_file=None, evidence_path=str(tmp_path / "ev"),
+                        models_path=str(tmp_path / "m"))
+    store = Store(settings.evidence_path)
+    store.save_pending(settings.session_id or "offline", "evt-5", {"event_id": "evt-5"})
+    store.mark_accepted(settings.session_id or "offline", "evt-5", {"receipt_id": "r" * 32})
+    store.log_event(roll_no="21I-0645", session_id="offline", event_id="evt-5", action="SUBMIT",
+                    outcome="ACCEPTED", model_version=None, details={})
+    store.close()
+    reborn = Agent(settings, store=Store(settings.evidence_path),
+                   registry=Registry(tmp_path / "m"))
+    status = reborn.status()
+    assert status["last_event_id"] == "evt-5" and status["last_receipt_id"] == "r" * 32
+    assert status["last_action"] == "SUBMIT"

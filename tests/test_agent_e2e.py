@@ -1,7 +1,10 @@
-﻿"""Agent against the in-process contract mock: decisions, retries, restart, drift and retrain."""
+"""Agent against the in-process contract mock: decisions, retries, restart, drift and retrain."""
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -19,6 +22,8 @@ from test_promotion import fast_fit, inverted_fit
 
 DEAD_TRACKING = "http://127.0.0.1:1/"
 WARMUP = 500
+# trained once per test session: the data and the first model are identical for every test
+_TRAINED_MODELS = Path(tempfile.mkdtemp(prefix="nvda-e2e-")) / "models"
 
 
 class MockTransport:
@@ -46,7 +51,11 @@ class Env:
             models_path=str(tmp_path / "models"), mlflow_tracking_uri=DEAD_TRACKING)
         self.fit_fn, self.retrain_sync = fast_fit, retrain_sync
         self.agent = self.new_agent()
+        if _TRAINED_MODELS.exists():  # every test starts from the same trained model
+            shutil.copytree(_TRAINED_MODELS, self.settings.models_path, dirs_exist_ok=True)
         self.agent.bootstrap()  # the first model is always a normal one
+        if not _TRAINED_MODELS.exists():
+            shutil.copytree(self.settings.models_path, _TRAINED_MODELS)
         if retrain_fit is not None:
             self.fit_fn = self.agent.fit_fn = retrain_fit  # later retrains use this fit
 
@@ -139,6 +148,7 @@ def test_retrain_guard_blocks_until_there_is_enough_evidence(tmp_path):
     env.agent.tick()
     env.advance()
     agent = env.agent
+    agent.tracker.active = True  # an episode is open
     agent.pending_retrain = True
     agent.change_as_of = "2999-01-01"  # no matured forecast after this point
     history = agent.store.history()

@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import queue
 import threading
 import time
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -31,6 +34,7 @@ from nvda.store import ACCEPTED, PENDING, Store, dumps_payload, utc_now
 S_STARTING, S_OFFLINE, S_WAITING, S_IDLE = "STARTING", "OFFLINE", "WAITING", "IDLE"
 S_PROCESSING, S_FINISHED, S_ERROR = "PROCESSING", "FINISHED", "ERROR"
 
+FINISHED_POLL_SECONDS = 30.0
 BASELINE_VERSION = "nvda-baseline"
 BASELINE_SHA256 = hashlib.sha256(b"nvda-baseline-v1").hexdigest()
 MAX_EVIDENCE_BYTES = 60_000  # the endpoint accepts 64 KiB; keep a margin
@@ -72,10 +76,49 @@ class Agent:
         self._blocked_count = 0
         self._trigger_evidence_id: str | None = None
         self._retrain_thread: threading.Thread | None = None
-        self._retrain_result: tuple[str, Any, dict[str, Any]] | None = None
+        # the worker thread hands its result to the tick thread through a queue (no lost update)
+        self._results: queue.SimpleQueue = queue.SimpleQueue()
         self._warmed = False
         self._evidence_deadline: datetime | None = None
         self.finished = False
+        self._last_error_sig: str | None = None
+        self._state_path = Path(store.root) / "agent_state.json"
+        self._load_state()
+        self._restore_last_decision()
+
+    # ---- episode state survives a restart ---------------------------------------------
+    def _save_state(self) -> None:
+        state = {"tracker": asdict(self.tracker), "pending_retrain": self.pending_retrain,
+                 "change_as_of": self.change_as_of, "streak_start": self._streak_start,
+                 "cooldown": self._cooldown, "finished": self.finished}
+        tmp = self._state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        os.replace(tmp, self._state_path)
+
+    def _restore_last_decision(self) -> None:
+        """After a restart /agent/status must still show the last event and receipt."""
+        row = self.store.latest_decision(self.session_id)
+        if row is None:
+            return
+        self.last_event_id = row["payload"].get("event_id")
+        if row.get("receipt"):
+            self.last_receipt_id = row["receipt"].get("receipt_id")
+        for entry in reversed(self.store.recent_actions(1)):
+            self.last_action = entry
+        if self.settings.is_replay:
+            self.state = S_STARTING
+
+    def _load_state(self) -> None:
+        try:
+            state = json.loads(self._state_path.read_text(encoding="utf-8"))
+            self.tracker = drift.DriftTracker(**state["tracker"])
+            self.pending_retrain = bool(state["pending_retrain"])
+            self.change_as_of = state["change_as_of"]
+            self._streak_start = state["streak_start"]
+            self._cooldown = int(state["cooldown"])
+            self.finished = bool(state.get("finished", False))
+        except (OSError, ValueError, KeyError, TypeError):
+            return  # first start, or an unreadable file: begin with a clean slate
 
     # ---- helpers ---------------------------------------------------------------------
     @property
@@ -104,13 +147,13 @@ class Agent:
              details: dict[str, Any] | None = None) -> str:
         """Write the local trace and queue the central evidence. Returns the evidence id."""
         details = _json_safe(details or {})
-        if len(json.dumps(details)) > MAX_EVIDENCE_BYTES:
-            details = {"truncated": True, "keys": sorted(details)}
         self.last_action = action
         self.store.log_event(roll_no=self.settings.roll_no, session_id=self.session_id,
                              event_id=event_id, action=action, outcome=outcome,
-                             model_version=self.model_version, details=details)
-        evidence_id = f"{event_id or 'session'}-{action.lower()}-{uuid.uuid4().hex[:8]}"
+                             model_version=self.model_version, details=details)  # full detail
+        if len(json.dumps(details)) > MAX_EVIDENCE_BYTES:  # only the central copy is capped
+            details = {"truncated": True, "keys": sorted(details)}
+        evidence_id = f"{(event_id or 'session')[:60]}-{action.lower()}-{uuid.uuid4().hex[:8]}"
         if self.settings.is_replay:
             self.store.enqueue_evidence(self.session_id, evidence_id, {
                 "schema_version": "1.0", "roll_no": self.settings.roll_no,
@@ -130,6 +173,15 @@ class Agent:
             self.state = S_OFFLINE
         elif self.state == S_STARTING:
             self.state = S_WAITING
+
+    def safe_bootstrap(self) -> None:
+        """Bootstrap for a background thread: a failure is recorded, never silent."""
+        try:
+            self.bootstrap()
+        except Exception as exc:
+            self.state = S_ERROR
+            self.emit("ERROR", "BOOTSTRAP_FAILED", event_id=None,
+                      details={"error": f"{type(exc).__name__}: {exc}"})
 
     def _reload_model(self) -> None:
         self.loaded = self.registry.load_current()
@@ -160,12 +212,15 @@ class Agent:
         self._apply_retrain_result()
         if not self.settings.is_replay or self.client is None:
             return self.settings.poll_seconds
+        if self.finished:  # the session is over: no more prediction polling
+            return FINISHED_POLL_SECONDS
         res = self.client.get_session()
         if not res.ok or not res.body:
             self.state = S_ERROR
-            self.emit("ERROR", "SESSION_UNAVAILABLE", event_id=None,
-                      details={"status": res.status, "error": res.error})
+            self._error_once("SESSION_UNAVAILABLE", None,
+                             {"status": res.status, "error": res.error})
             return self.settings.poll_seconds
+        self._last_error_sig = None
         sess = res.body
         if sess.get("evidence_deadline_utc"):
             self._evidence_deadline = parse_utc(sess["evidence_deadline_utc"])
@@ -179,6 +234,14 @@ class Agent:
         elif phase == "FINISHED":
             self._on_finished(sess)
         return wait
+
+    def _error_once(self, outcome: str, event_id: str | None, details: dict[str, Any]) -> None:
+        """Record a repeating failure once, not on every poll (a long outage stays quiet)."""
+        signature = f"{outcome}:{details.get('status')}"
+        if signature == self._last_error_sig:
+            return
+        self._last_error_sig = signature
+        self.emit("ERROR", outcome, event_id=event_id, details=details)
 
     def _warm_up(self) -> None:
         if self._warmed:
@@ -215,9 +278,13 @@ class Agent:
                 result = data.validate_bars(res.body.get("bars") or [])
                 self.store.merge_bars(result.clean)
                 self._settle()
-            self.emit("FETCH", "FINISHED", event_id=None,
-                      details={"final_as_of": sess.get("as_of")})
-            self.finished = True
+                self.emit("FETCH", "FINISHED", event_id=None,
+                          details={"final_as_of": sess.get("as_of")})
+                self.finished = True  # only once the final bar is in and outcomes are settled
+                self._save_state()
+            else:
+                self._error_once("FINAL_BARS_UNAVAILABLE", None,
+                                 {"status": res.status, "error": res.error})
         self.state = S_FINISHED
 
     # ---- one event -------------------------------------------------------------------
@@ -238,7 +305,7 @@ class Agent:
             return  # event changed between requests: discard and re-poll
         raw = body.get("bars") or []
         self.emit("FETCH", "OK", event_id=event_id, details={"rows": len(raw), "as_of": as_of})
-        self._archive_snapshot(event_id, raw)
+        self._guarded("ARCHIVE", event_id, lambda: self._archive_snapshot(event_id, raw))
 
         result = data.validate_bars(raw)
         if result.failures:
@@ -249,28 +316,53 @@ class Agent:
         self.store.merge_bars(result.clean)
         history = self.store.history()
         latest_valid = bool(result.clean) and result.clean[-1]["date"] == as_of \
-            and history and history[-1]["date"] == as_of
+            and bool(history) and history[-1]["date"] == as_of
 
-        self._settle()
-        reading, perf, out = self._check_drift(event_id, history)
-        self._maybe_retrain(event_id, as_of, history, reading, out)
+        # Drift and retraining must never stop a decision: each step is isolated, so a failure
+        # in one is recorded as evidence and the prediction still goes out.
+        self._guarded("SETTLE", event_id, self._settle)
+        checked = self._guarded("DRIFT_CHECK", event_id,
+                                lambda: self._check_drift(event_id, history))
+        if checked is not None:
+            reading, _, out = checked
+            self._guarded("RETRAIN", event_id,
+                          lambda: self._maybe_retrain(event_id, as_of, history, reading, out))
 
-        if not latest_valid:
+        data_sha = self._data_sha(raw)
+        if not latest_valid or data_sha is None:
             payload = self._abstain_payload(sess, raw, "INVALID_DATA")
             self.emit("ABSTAIN", "INVALID_DATA", event_id=event_id,
-                      details={"reason": "latest bar missing or failed validation",
+                      details={"reason": "latest bar missing or failed validation"
+                               if latest_valid is False else "snapshot could not be hashed",
                                "as_of": as_of})
         elif len(history) < 2:
             payload = self._abstain_payload(sess, raw, "INSUFFICIENT_DATA")
             self.emit("ABSTAIN", "INSUFFICIENT_DATA", event_id=event_id, details={"rows": 1})
         else:
-            payload = self._predict_payload(sess, raw, history, event_id)
+            try:
+                payload = self._predict_payload(sess, raw, history, event_id)
+            except Exception as exc:  # no forecast could be built: say so instead of going silent
+                self.emit("ERROR", "PREDICT_FAILED", event_id=event_id,
+                          details={"error": f"{type(exc).__name__}: {exc}"})
+                payload = self._abstain_payload(sess, raw, "MODEL_UNAVAILABLE")
         row = self.store.save_pending(self.session_id, event_id, payload)
         self.metrics.latency.observe(time.perf_counter() - started)
         self.metrics.last_event.set(time.time())
         self.last_event_id = event_id
+        self._guarded("STATE", event_id, self._save_state)
         self._submit(sess, row)
 
+    def _guarded(self, step: str, event_id: str | None, fn: Callable[[], Any]) -> Any:
+        """Run one non-essential step; on failure record it and carry on."""
+        try:
+            return fn()
+        except Exception as exc:
+            try:
+                self.emit("ERROR", f"{step}_FAILED", event_id=event_id,
+                          details={"error": f"{type(exc).__name__}: {exc}"})
+            except Exception:  # even logging failed (disk): nothing more to do here
+                pass
+            return None
     @staticmethod
     def _failure(failure: Any) -> dict[str, Any]:
         return failure if isinstance(failure, dict) else {"detail": str(failure)}
@@ -283,18 +375,22 @@ class Agent:
 
     def _data_sha(self, raw: list[dict[str, Any]]) -> str | None:
         try:
-            return data.canonical_sha256(sorted(raw, key=lambda b: str(b.get("date"))))
-        except (TypeError, ValueError):
+            return data.canonical_sha256(sorted(
+                raw, key=lambda b: str(b.get("date")) if isinstance(b, dict) else ""))
+        except Exception:  # malformed rows (missing keys, odd types): no hash, not a crash
             return None
 
     def _envelope(self, sess: dict[str, Any], raw: list[dict[str, Any]]) -> dict[str, Any]:
         m = self.loaded.manifest if self.loaded else {}
+        if m and (m.get("trained_through") or "9999") > sess["as_of"]:
+            m = {}  # a model trained past this event is unusable here: do not claim it
         return {
             "schema_version": "1.0", "roll_no": self.settings.roll_no,
             "session_id": sess.get("session_id", self.session_id),
             "event_id": sess["event_id"], "symbol": sess.get("symbol", "NVDA"),
             "as_of": sess["as_of"], "target_date": sess.get("next_session"),
-            "model_version": self.model_version, "model_sha256": m.get("model_sha256"),
+            "model_version": self.model_version if m else None,
+            "model_sha256": m.get("model_sha256"),
             "trained_through": m.get("trained_through"), "data_sha256": self._data_sha(raw),
             "drift_detected": bool(self.tracker.active)}
 
@@ -326,10 +422,11 @@ class Agent:
                            trained_through=as_of)
         payload.update(status="PREDICTED", probability_up=served,
                        direction="UP" if served > 0.5 else "DOWN", reason_code="OK")
-        self.store.record_forecast(
-            session_id=self.session_id, event_id=event_id, as_of=as_of,
-            target_date=sess.get("next_session") or as_of, probability_up=served,
-            baseline_p=baseline_p, model_version=payload["model_version"], model_p=model_p)
+        if sess.get("next_session"):  # without a target date the outcome cannot be settled
+            self.store.record_forecast(
+                session_id=self.session_id, event_id=event_id, as_of=as_of,
+                target_date=sess["next_session"], probability_up=served,
+                baseline_p=baseline_p, model_version=payload["model_version"], model_p=model_p)
         self.emit("PREDICT", "BASELINE_SAFE_MODE" if self.safe_mode else "OK",
                   event_id=event_id,
                   details={"probability_up": served, "baseline_p": baseline_p,
@@ -361,7 +458,9 @@ class Agent:
                                "attempts": result.attempts})
             return
         self.metrics.submission_failures.inc()
-        if result.gave_up == GAVE_UP_FINAL_STATUS:
+        refused = (result.gave_up == GAVE_UP_FINAL_STATUS and result.status is not None
+                   and 400 <= result.status < 500)
+        if refused:  # 401/403/409/422 are final; any other status stays pending and is resent
             self.store.mark_failed(self.session_id, event_id)
         self.emit("ERROR", "SUBMIT_FAILED", event_id=event_id,
                   details={"status": result.status, "error": result.error,
@@ -393,6 +492,9 @@ class Agent:
         out = self.tracker.update(fired, insufficient=reading.insufficient and perf.insufficient)
         if out.opened:
             self.change_as_of = self._streak_start
+        if out.cleared:  # the episode ended on its own: forget its change point and request
+            self._streak_start = self.change_as_of = None
+            self.pending_retrain = False
 
         m = self.metrics
         m.drift_detected.set(1 if self.tracker.active else 0)
@@ -425,6 +527,8 @@ class Agent:
             self._cooldown -= 1
         if out.actionable:
             self.pending_retrain = True
+        if not self.tracker.active:  # no open episode, no retraining (also stops repeat retries)
+            self.pending_retrain = False
         if not self.pending_retrain or self._retrain_thread is not None or self._cooldown > 0:
             return
         reasons = reading.reasons or ["performance"]
@@ -471,15 +575,15 @@ class Agent:
                 train, registry=self.registry, data_info=info, as_of=as_of,
                 tracking_uri=self.settings.mlflow_tracking_uri, trigger="drift",
                 fit_fn=self.fit_fn, bars=history)
-            self._retrain_result = ("done", outcome, context)
+            self._results.put(("done", outcome, context))
         except Exception as exc:  # a failed retrain must never stop the listener
-            self._retrain_result = ("error", exc, context)
+            self._results.put(("error", exc, context))
 
     def _apply_retrain_result(self) -> None:
-        result, self._retrain_result = self._retrain_result, None
-        if result is None:
+        try:
+            kind, payload, ctx = self._results.get_nowait()
+        except queue.Empty:
             return
-        kind, payload, ctx = result
         self._retrain_thread = None
         event_id = ctx["event_id"]
         if kind == "error" or payload.decision == lifecycle.BLOCKED:
@@ -521,6 +625,7 @@ class Agent:
                 "candidate": outcome.candidate_version, "serving_version": self.model_version,
                 "failed_checks": outcome.gate.failed_checks if outcome.gate else [],
                 "reason": outcome.reason, "safe_mode_kept": self.safe_mode})
+        self._guarded("STATE", event_id, self._save_state)
 
     # ---- evidence delivery -----------------------------------------------------------
     def flush_evidence(self, limit: int = 20) -> int:
@@ -533,8 +638,9 @@ class Agent:
             res = self.client.post_evidence(row["payload_json"], deadline=self._evidence_deadline)
             self.store.log_receipt(payload=row["payload"], http_status=res.status,
                                    receipt=res.body if res.ok else None, error=res.error)
-            if res.ok and res.body:
-                self.store.evidence_done(self.session_id, row["evidence_id"], res.body)
+            if res.ok:  # any 2xx means delivered, even with an empty body
+                self.store.evidence_done(self.session_id, row["evidence_id"],
+                                         res.body or {"status": "ACCEPTED"})
                 sent += 1
                 continue
             past = (self._evidence_deadline is not None
@@ -562,8 +668,8 @@ class Agent:
                 wait = self.tick()
             except Exception as exc:  # keep listening whatever happens
                 self.state = S_ERROR
-                self.emit("ERROR", "TICK_FAILED", event_id=self.last_event_id,
-                          details={"error": f"{type(exc).__name__}: {exc}"})
+                self._error_once("TICK_FAILED", self.last_event_id,
+                                 {"error": f"{type(exc).__name__}: {exc}"})
                 wait = self.settings.poll_seconds
             if self.finished:
                 stop.wait(max(wait, 1.0))
@@ -585,3 +691,4 @@ def accepted(store: Store, session_id: str, event_id: str) -> bool:
 
 
 __all__ = ["Agent", "accepted", "dumps_payload"]
+

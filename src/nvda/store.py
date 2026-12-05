@@ -123,6 +123,14 @@ class Store:
             "event_id": event_id, "action": action, "outcome": outcome,
             "model_version": model_version, "details": details})
 
+    def recent_actions(self, n: int) -> list[str]:
+        """The last ``n`` action names from the local agent log (newest last)."""
+        try:
+            lines = self.events_log.read_text(encoding="utf-8").splitlines()[-n:]
+            return [json.loads(line)["action"] for line in lines]
+        except (OSError, ValueError, KeyError):
+            return []
+
     def log_receipt(self, *, payload: dict[str, Any], http_status: int | None,
                     receipt: dict[str, Any] | None, error: str | None) -> None:
         self._append(self.receipts_log, {

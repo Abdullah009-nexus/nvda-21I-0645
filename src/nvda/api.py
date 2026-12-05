@@ -42,7 +42,7 @@ def create_app(settings: Settings | None = None, agent: Agent | None = None, *,
         threads: list[threading.Thread] = []
         if autostart:
             # load or train the model in the background so the API (and polling) come up at once
-            threads.append(threading.Thread(target=agent.bootstrap, daemon=True))
+            threads.append(threading.Thread(target=agent.safe_bootstrap, daemon=True))
             if settings.is_replay:
                 threads.append(threading.Thread(target=agent.run, args=(stop,), daemon=True))
             for thread in threads:
