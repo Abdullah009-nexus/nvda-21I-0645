@@ -164,14 +164,17 @@ class ServingModel:
     weight: float
     feature_names: list[str]
 
+    def predict_many(self, features: pd.DataFrame, baseline_p: np.ndarray) -> np.ndarray:
+        """Probabilities of UP for many rows. Always finite and within [0, 1]."""
+        base = np.asarray(baseline_p, dtype=float)
+        p_model = self.estimator.predict_proba(features[self.feature_names].to_numpy())[:, 1]
+        p = self.weight * p_model + (1 - self.weight) * base
+        p = np.where(np.isfinite(p), p, base)
+        return np.clip(p, 0.0, 1.0)
+
     def predict_up(self, features_row: pd.DataFrame, baseline_p: float) -> float:
         """Probability of UP for one feature row. Always finite and within [0, 1]."""
-        row = features_row[self.feature_names].to_numpy()
-        p_model = float(self.estimator.predict_proba(row)[:, 1][0])
-        p = self.weight * p_model + (1 - self.weight) * baseline_p
-        if not np.isfinite(p):
-            return float(baseline_p)
-        return float(min(1.0, max(0.0, p)))
+        return float(self.predict_many(features_row, np.array([baseline_p]))[0])
 
 
 @dataclass

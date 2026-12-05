@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -62,6 +63,43 @@ def _evaluate(args: argparse.Namespace) -> int:
     return 0 if run_id else 2
 
 
+def _train(args: argparse.Namespace) -> int:
+    from nvda import features, lifecycle
+    from nvda.registry import Registry
+
+    result = data.validate_bars(data.load_bars_csv(args.data))
+    if not result.ok:
+        print(f"refusing to train: {len(result.failures)} validation failures")
+        return 1
+    frame = data.frame_from_bars(result.clean)
+    train = features.training_frame(frame)
+    data_info = {
+        "tag": args.data_tag,
+        "rows": len(result.clean),
+        "last_date": result.clean[-1]["date"],
+        "file_sha256": data.sha256_file(args.data),
+        "canonical_sha256": data.canonical_sha256(result.clean),
+        "dvc_md5": _dvc_md5(args.dvc_file),
+    }
+    outcome = lifecycle.run_training(
+        train,
+        registry=Registry(args.models_dir),
+        data_info=data_info,
+        as_of=result.clean[-1]["date"],
+        tracking_uri=args.tracking_uri,
+        trigger="cli",
+    )
+    print(f"decision={outcome.decision} candidate={outcome.candidate_version} "
+          f"serving={outcome.serving_version}")
+    print(f"reason: {outcome.reason}")
+    if outcome.gate:
+        for check in outcome.gate.checks:
+            print(f"  [{'pass' if check['passed'] else 'FAIL'}] {check['name']}: "
+                  f"value={check['value']} threshold={check['threshold']}")
+    print(f"mlflow run_id={outcome.mlflow_run_id} error={outcome.mlflow_error}")
+    return 1 if outcome.decision == lifecycle.BLOCKED else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="nvda")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -79,6 +117,14 @@ def build_parser() -> argparse.ArgumentParser:
     ev.add_argument("--dvc-file", default="data/nvda.csv.dvc")
     ev.add_argument("--tracking-uri", default=None)
     ev.set_defaults(func=_evaluate)
+
+    tr = sub.add_parser("train", help="train a candidate, gate it and promote or reject it")
+    tr.add_argument("--data", default="data/nvda.csv")
+    tr.add_argument("--data-tag", default="local")
+    tr.add_argument("--dvc-file", default="data/nvda.csv.dvc")
+    tr.add_argument("--models-dir", default=os.environ.get("MODELS_PATH", "models"))
+    tr.add_argument("--tracking-uri", default=None)
+    tr.set_defaults(func=_train)
     return parser
 
 

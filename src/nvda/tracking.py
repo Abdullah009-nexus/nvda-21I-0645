@@ -60,6 +60,8 @@ def log_training_run(
     run_name: str,
     tracking_uri: str | None = None,
     experiment: str = DEFAULT_EXPERIMENT,
+    extra_tags: dict[str, Any] | None = None,
+    extra_metrics: dict[str, float] | None = None,
 ) -> tuple[str | None, str | None]:
     """Log one training run. Returns (run_id, error); run_id is None if logging failed."""
     uri = tracking_uri or default_tracking_uri()
@@ -85,9 +87,11 @@ def log_training_run(
                     "n_features": len(report.model.feature_names),
                 }
             )
-            mlflow.log_metrics(run_metrics(report))
-            mlflow.set_tags({"git_commit": git_commit(), **{f"data.{k}": str(v) for k, v in
-                                                           data_info.items()}})
+            mlflow.log_metrics({**run_metrics(report), **(extra_metrics or {})})
+            tags = {"git_commit": git_commit(),
+                    **{f"data.{k}": str(v) for k, v in data_info.items()},
+                    **{k: str(v) for k, v in (extra_tags or {}).items()}}
+            mlflow.set_tags(tags)
             with tempfile.TemporaryDirectory() as tmp:
                 model_path = Path(tmp) / "model.joblib"
                 joblib.dump(report.model, model_path)

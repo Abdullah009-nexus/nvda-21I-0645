@@ -45,6 +45,13 @@ class TrainingFrame:
     def __len__(self) -> int:
         return len(self.y)
 
+    def iloc(self, start: int, stop: int) -> "TrainingFrame":
+        """Rows [start, stop) as a new frame with a fresh index."""
+        def cut(obj):
+            return obj.iloc[start:stop].reset_index(drop=True)
+
+        return TrainingFrame(cut(self.X), cut(self.y), cut(self.dates), cut(self.label_dates))
+
 
 def _sorted(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.sort_values("date", kind="stable").reset_index(drop=True)
