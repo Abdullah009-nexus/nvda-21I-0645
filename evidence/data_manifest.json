@@ -1,0 +1,28 @@
+{
+  "dataset": "NVDA daily bars (date,open,high,low,close,volume)",
+  "source": "all_stocks_5yr.csv filtered to Name == NVDA; raw file is not committed",
+  "dvc_remote": "dvc-store (in-repo, no credentials needed)",
+  "retrieve": "git checkout <tag> -- data/nvda.csv.dvc && dvc checkout data/nvda.csv  (or dvc pull)",
+  "snapshots": {
+    "v1": {
+      "git_tag": "data-v1",
+      "rows": 1107,
+      "first_date": "2013-02-08",
+      "last_date": "2017-06-30",
+      "validation_failures": 0,
+      "file_sha256": "49f2559c7be7019c8c6943e44d305b5d3029ab0a1d7b5179655eeea0c18d569a",
+      "dvc_md5": "42fc84ad55696bac44c002a8c24099b0",
+      "canonical_sha256": "f4404ca2b68f25ca9bd912e40929be66902e9775da28a74a7da9012fd93cffab"
+    },
+    "v2": {
+      "git_tag": "data-v2",
+      "rows": 1259,
+      "first_date": "2013-02-08",
+      "last_date": "2018-02-07",
+      "validation_failures": 0,
+      "file_sha256": "7d6111d0d9ec78b6b310038e1a65dd78ac76769dde5d3c96e46cdef531e17d48",
+      "dvc_md5": "42b763422347afac23e5491c4f9b03a7",
+      "canonical_sha256": "6037638e0fd9636d2809a520d7210c8c74c55f47d76f0d87f249b85ff44acbd8"
+    }
+  }
+}
