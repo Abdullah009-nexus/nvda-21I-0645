@@ -1,0 +1,52 @@
+# Read-only public demo image for a free hosting tier (Render).
+#
+# Differences from the main Dockerfile, which stays the one used by Compose:
+#   * the development CSV is fetched from this public repo's DVC store and checked against
+#     the md5 recorded in data/nvda.csv.dvc, because data/nvda.csv is not in git;
+#   * a model is trained at build time, so /ready is 200 as soon as the container starts and
+#     nothing depends on the host's disk, which is reset on every restart;
+#   * the port comes from $PORT.
+# It always runs in offline mode: no credentials, no central API, no Slack webhook.
+FROM python:3.10-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONPATH=/app/src:/app \
+    MLFLOW_DISABLE_AGENT_HINT=1 \
+    MLFLOW_TRACKING_URI=sqlite:////tmp/mlflow.db \
+    DATA_MODE=offline \
+    EVIDENCE_PATH=/evidence \
+    MODELS_PATH=/models \
+    DATASET_PATH=/data/nvda.csv
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --default-timeout=120 --retries=10 -r requirements.txt
+
+COPY pyproject.toml ./
+COPY src ./src
+
+RUN useradd --create-home --uid 10001 app \
+    && mkdir -p /evidence /models /data \
+    && chown -R app:app /evidence /models /data /app
+USER app
+
+# content-addressed object from the DVC store; the build fails if the md5 does not match
+ARG DATA_MD5=42b763422347afac23e5491c4f9b03a7
+ARG DATA_URL=https://raw.githubusercontent.com/Abdullah009-nexus/nvda-21I-0645/main/dvc-store/files/md5/42/b763422347afac23e5491c4f9b03a7
+RUN python -c "import hashlib, sys, urllib.request; \
+data = urllib.request.urlopen(sys.argv[1], timeout=60).read(); \
+digest = hashlib.md5(data).hexdigest(); \
+assert digest == sys.argv[2], 'dataset md5 mismatch: ' + digest; \
+open('/data/nvda.csv', 'wb').write(data)" "$DATA_URL" "$DATA_MD5"
+
+# train and promote the serving model into /models (part of this image layer)
+RUN python -m nvda.cli train --data /data/nvda.csv --data-tag render-demo \
+    --models-dir /models --tracking-uri "$MLFLOW_TRACKING_URI"
+
+EXPOSE 8000
+# Render supplies PORT; locally it falls back to 8000
+CMD ["sh", "-c", "exec uvicorn nvda.api:create_app --factory --host 0.0.0.0 --port ${PORT:-8000}"]
