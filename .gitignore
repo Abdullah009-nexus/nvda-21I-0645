@@ -1,0 +1,30 @@
+# secrets and local config
+.env
+*.env
+!.env.example
+
+# private working notes
+plan.local.md
+
+# raw data (large, multi-ticker); the NVDA slice is tracked through DVC
+data/raw/
+all_stocks_5yr.csv
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# build output and local artifacts
+mlruns/
+mlartifacts/
+dist/
+build/
+*.log
+
+# editor
+.vscode/
+.idea/
